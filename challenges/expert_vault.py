@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import os
 import re
 from hashlib import pbkdf2_hmac
@@ -22,6 +23,8 @@ from . import Challenge
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ENC = os.path.join(_HERE, "expert.enc")
 _META = os.path.join(_HERE, "expert_meta.json")
+
+log = logging.getLogger(__name__)
 
 _SPECS: list[dict] | None = None          # populated only after a valid unlock
 _CHALLENGES: dict[str, "DeclarativeChallenge"] = {}
@@ -133,10 +136,25 @@ def is_loaded() -> bool:
 
 
 def expert_count() -> int:
+    """Number of expert labs advertised by the public metadata, or 0 if it can't be read.
+
+    A missing or unreadable metadata file is logged instead of silently reading as an
+    empty vault, so a broken install doesn't just show "0/0" on the dashboard.
+    """
     try:
-        return json.load(open(_META)).get("count", 0)
-    except Exception:
+        with open(_META, encoding="utf-8") as fh:
+            meta = json.load(fh)
+    except FileNotFoundError:
+        log.warning("expert metadata not found at %s; reporting 0 expert labs", _META)
         return 0
+    except (OSError, ValueError) as e:  # JSONDecodeError and UnicodeDecodeError are ValueErrors
+        log.warning("expert metadata at %s is unreadable (%s); reporting 0 expert labs", _META, e)
+        return 0
+    count = meta.get("count", 0) if isinstance(meta, dict) else None
+    if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+        log.warning("expert metadata at %s has an invalid count %r; reporting 0 expert labs", _META, count)
+        return 0
+    return count
 
 
 def all_expert() -> list["DeclarativeChallenge"]:

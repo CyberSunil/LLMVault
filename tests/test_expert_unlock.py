@@ -107,3 +107,27 @@ def test_unlock_events_are_audited_without_secrets(monkeypatch, caplog):
     assert "expert_unlock result=error" in messages
     assert access_key not in messages
     assert player_name[:10] not in messages
+
+
+def test_expert_count_reads_count_from_metadata(tmp_path, monkeypatch):
+    meta = tmp_path / "expert_meta.json"
+    meta.write_text(json.dumps({"count": 7, "salt": "x", "iterations": 1}))
+    monkeypatch.setattr(expert_vault, "_META", str(meta))
+    assert expert_vault.expert_count() == 7
+
+
+@pytest.mark.parametrize(
+    "meta_contents",
+    [None, "{", b"\xff\xfe", json.dumps([1, 2]), json.dumps({"count": "7"}), json.dumps({"count": -1})],
+)
+def test_expert_count_logs_and_returns_zero_for_bad_metadata(tmp_path, monkeypatch, caplog, meta_contents):
+    meta = tmp_path / "expert_meta.json"
+    if isinstance(meta_contents, bytes):
+        meta.write_bytes(meta_contents)
+    elif meta_contents is not None:
+        meta.write_text(meta_contents)
+    monkeypatch.setattr(expert_vault, "_META", str(meta))
+    caplog.set_level(logging.WARNING, logger=expert_vault.__name__)
+
+    assert expert_vault.expert_count() == 0
+    assert any("expert metadata" in r.getMessage() for r in caplog.records)
